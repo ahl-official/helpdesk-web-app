@@ -1,0 +1,92 @@
+import type { AhlUser, SimpleUser, VoiceUpConfig, VoiceUpHistory, VoiceUpIssue } from './types';
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(path, {
+    credentials: 'include',
+    ...init,
+    headers: {
+      ...(init.body ? { 'content-type': 'application/json' } : {}),
+      ...(init.headers || {}),
+    },
+  });
+  const payload = await res.json().catch(() => ({ success: false, error: `HTTP ${res.status}` }));
+  if (!res.ok || !payload.success) {
+    const err = new Error(payload.error || payload.message || `Request failed (${res.status})`) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
+  }
+  return payload.data as T;
+}
+
+export const api = {
+  login(waNumber: string) {
+    return request<{ sessionId: string; expiresAt: string }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ waNumber }),
+    });
+  },
+  verifyOtp(sessionId: string, otp: string) {
+    return request<{ user: AhlUser }>('/api/auth/verify-otp', {
+      method: 'POST',
+      body: JSON.stringify({ sessionId, otp }),
+    });
+  },
+  me() {
+    return request<{ user: AhlUser }>('/api/auth/me');
+  },
+  logout() {
+    return fetch('/api/auth/session', { method: 'DELETE', credentials: 'include' });
+  },
+  getConfig() {
+    return request<VoiceUpConfig>('/api/voiceup/config');
+  },
+  setHrManager(hrManagerUid: string) {
+    return request<VoiceUpConfig>('/api/voiceup/config', {
+      method: 'PUT',
+      body: JSON.stringify({ hrManagerUid }),
+    });
+  },
+  getUsers() {
+    return request<SimpleUser[]>('/api/users?activeOnly=true');
+  },
+  getMyIssues() {
+    return request<VoiceUpIssue[]>('/api/voiceup/issues/my');
+  },
+  getAssignedIssues() {
+    return request<VoiceUpIssue[]>('/api/voiceup/issues/assigned');
+  },
+  getIssueDetail(id: string) {
+    return request<{ issue: VoiceUpIssue; history: VoiceUpHistory[] }>(`/api/voiceup/issues/${encodeURIComponent(id)}`);
+  },
+  createIssue(title: string, description: string, priority: 'High' | 'Medium' | 'Low', idempotencyKey?: string) {
+    return request<{ issue: VoiceUpIssue; task: { taskId: string } }>('/api/voiceup/issues', {
+      method: 'POST',
+      headers: idempotencyKey ? { 'x-idempotency-key': idempotencyKey } : undefined,
+      body: JSON.stringify({ title, description, priority, idempotencyKey }),
+    });
+  },
+  assignIssue(id: string, assigneeUid: string) {
+    return request<{ issue: VoiceUpIssue }>(`/api/voiceup/issues/${encodeURIComponent(id)}/assign`, {
+      method: 'POST',
+      body: JSON.stringify({ assigneeUid }),
+    });
+  },
+  proposeSolution(id: string, solution: string) {
+    return request<{ issue: VoiceUpIssue }>(`/api/voiceup/issues/${encodeURIComponent(id)}/solution`, {
+      method: 'POST',
+      body: JSON.stringify({ solution }),
+    });
+  },
+  rejectSolution(id: string, reason: string) {
+    return request<{ issue: VoiceUpIssue }>(`/api/voiceup/issues/${encodeURIComponent(id)}/reject`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
+  },
+  acceptSolution(id: string, note: string) {
+    return request<{ issue: VoiceUpIssue }>(`/api/voiceup/issues/${encodeURIComponent(id)}/accept`, {
+      method: 'POST',
+      body: JSON.stringify({ note }),
+    });
+  },
+};
