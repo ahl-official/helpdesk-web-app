@@ -8,22 +8,111 @@ import {
   RefreshCw,
   Settings,
   ShieldCheck,
+  Trash2,
   UserCheck,
   X,
   XCircle,
 } from 'lucide-react';
 import { api } from './api';
-import type { AhlUser, IssueStatus, VoiceUpHistory, VoiceUpIssue } from './types';
+import type { AhlUser, IssuePriority, IssueStatus, VoiceUpHistory, VoiceUpIssue } from './types';
 
 const STORAGE_KEY = 'voiceup_web_user';
 const SOLE_HR_UID = 'user-amit';
+
+const PRIORITY_SLA_META: Record<IssuePriority, { hours: number; bg: string; color: string }> = {
+  'Very High': { hours: 2, bg: 'rgba(239, 68, 68, 0.2)', color: '#f87171' },
+  High: { hours: 9, bg: 'rgba(249, 115, 22, 0.18)', color: '#fb923c' },
+  Medium: { hours: 24, bg: 'rgba(59, 130, 246, 0.16)', color: '#60a5fa' },
+  Low: { hours: 48, bg: 'rgba(148, 163, 184, 0.18)', color: '#94a3b8' },
+};
+
+function formatDeadline(iso?: string | null): string {
+  if (!iso) return 'Not set';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'Not set';
+  return d.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function formatHhMmSs(totalSeconds: number): string {
+  const abs = Math.max(0, Math.floor(Math.abs(totalSeconds)));
+  const hours = Math.floor(abs / 3600);
+  const mins = Math.floor((abs % 3600) / 60);
+  const secs = abs % 60;
+  return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function getSlaDisplay(issue: VoiceUpIssue, nowMs: number) {
+  const deadlineIso = issue.effectiveDeadline || issue.resolutionDeadline || null;
+  if (issue.status === 'resolved' || issue.status === 'accepted' || issue.slaTimerState === 'resolved') {
+    return {
+      stateLabel: 'Resolved',
+      stateBg: 'rgba(16, 185, 129, 0.16)',
+      stateColor: '#34d399',
+      countdownText: 'Resolved',
+      overdue: false,
+      deadlineIso,
+    };
+  }
+  if (issue.status === 'deleted' || issue.slaTimerState === 'deleted') {
+    return {
+      stateLabel: 'Deleted',
+      stateBg: 'rgba(148, 163, 184, 0.16)',
+      stateColor: '#94a3b8',
+      countdownText: 'Deleted',
+      overdue: false,
+      deadlineIso,
+    };
+  }
+  if (issue.slaTimerState === 'paused' || issue.status === 'solution_proposed') {
+    const remSec = issue.slaRemainingSeconds != null
+      ? issue.slaRemainingSeconds
+      : (deadlineIso ? Math.floor((new Date(deadlineIso).getTime() - nowMs) / 1000) : 0);
+    const overdue = remSec < 0;
+    return {
+      stateLabel: 'Paused',
+      stateBg: 'rgba(168, 85, 247, 0.16)',
+      stateColor: '#c084fc',
+      countdownText: overdue ? `Overdue by ${formatHhMmSs(remSec)} (Paused)` : `${formatHhMmSs(remSec)} left (Paused)`,
+      overdue,
+      deadlineIso,
+    };
+  }
+  if (!deadlineIso) {
+    return {
+      stateLabel: 'Running',
+      stateBg: 'rgba(59, 130, 246, 0.16)',
+      stateColor: '#60a5fa',
+      countdownText: '—',
+      overdue: false,
+      deadlineIso: null,
+    };
+  }
+  const targetMs = new Date(deadlineIso).getTime();
+  const remSec = Number.isNaN(targetMs) ? 0 : Math.floor((targetMs - nowMs) / 1000);
+  const overdue = remSec < 0;
+  return {
+    stateLabel: overdue ? 'Overdue' : 'Running',
+    stateBg: overdue ? 'rgba(239, 68, 68, 0.16)' : 'rgba(59, 130, 246, 0.16)',
+    stateColor: overdue ? '#f87171' : '#60a5fa',
+    countdownText: overdue ? `Overdue by ${formatHhMmSs(remSec)}` : `${formatHhMmSs(remSec)} left`,
+    overdue,
+    deadlineIso,
+  };
+}
 
 const STATUS_META: Record<IssueStatus, { label: string; bg: string; color: string }> = {
   open: { label: 'Open', bg: 'rgba(245, 158, 11, 0.16)', color: '#fbbf24' },
   assigned: { label: 'Assigned', bg: 'rgba(59, 130, 246, 0.16)', color: '#60a5fa' },
   solution_proposed: { label: 'Solution Proposed', bg: 'rgba(168, 85, 247, 0.16)', color: '#c084fc' },
   rejected: { label: 'Rejected', bg: 'rgba(239, 68, 68, 0.16)', color: '#f87171' },
-  accepted: { label: 'Accepted', bg: 'rgba(16, 185, 129, 0.16)', color: '#34d399' },
+  accepted: { label: 'Resolved', bg: 'rgba(16, 185, 129, 0.16)', color: '#34d399' },
+  resolved: { label: 'Resolved', bg: 'rgba(16, 185, 129, 0.16)', color: '#34d399' },
+  deleted: { label: 'Deleted', bg: 'rgba(148, 163, 184, 0.16)', color: '#94a3b8' },
 };
 
 export default function App() {
@@ -54,8 +143,14 @@ export default function App() {
   // Raise form
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [priority, setPriority] = useState<'High' | 'Medium' | 'Low'>('Medium');
+  const [priority, setPriority] = useState<IssuePriority>('Medium');
   const [submitting, setSubmitting] = useState(false);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
   // Detail modal state
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -160,7 +255,8 @@ export default function App() {
       const data = await api.verifyOtp(otpSessionId, cleanOtp);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(data.user));
       setUser(data.user);
-      setTab(data.user.uid === SOLE_HR_UID ? 'hr' : 'my');
+      const isAdminOrHr = data.user.role === 'admin' || data.user.isVoiceupAdmin === true || data.user.uid === SOLE_HR_UID;
+      setTab(isAdminOrHr ? 'hr' : 'my');
     } catch (err: unknown) {
       setAuthError(err instanceof Error ? err.message : 'OTP Verification failed');
     } finally {
@@ -212,14 +308,25 @@ export default function App() {
     }
   }
 
-  async function runAction(kind: 'solution' | 'accept' | 'reject') {
+  async function runAction(kind: 'solution' | 'accept' | 'reject' | 'delete') {
     if (!detailIssue) return;
+    if (kind === 'delete' && !window.confirm('Delete this open issue? This will cancel the linked HR task.')) {
+      return;
+    }
     setActionBusy(true);
     setActionError(null);
     try {
       if (kind === 'solution') await api.proposeSolution(detailIssue.id, solutionText.trim());
       if (kind === 'accept') await api.acceptSolution(detailIssue.id, acceptNote.trim());
       if (kind === 'reject') await api.rejectSolution(detailIssue.id, rejectReason.trim());
+      if (kind === 'delete') {
+        await api.deleteIssue(detailIssue.id);
+        setSelectedId(null);
+        setDetailIssue(null);
+        await loadData();
+        showToast('Issue deleted');
+        return;
+      }
       showToast(
         kind === 'solution' ? 'Resolution proposed'
           : kind === 'accept' ? 'Resolution accepted'
@@ -239,8 +346,17 @@ export default function App() {
     return (
       <div className="login-page">
         <div className="login-card">
-          <h1 className="brand-title">VoiceUp</h1>
-          <p className="brand-subtitle">AHL Task Manager Integration</p>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 6 }}>
+            <img
+              src="/voiceup-logo.jpg"
+              alt="VoiceUp Help Desk"
+              style={{ width: 52, height: 52, borderRadius: 12, objectFit: 'cover', flexShrink: 0 }}
+            />
+            <div>
+              <h1 className="brand-title" style={{ margin: 0 }}>VoiceUp</h1>
+              <p className="brand-subtitle" style={{ margin: '2px 0 0' }}>AHL Task Manager Integration</p>
+            </div>
+          </div>
 
           <h2 className="screen-title">{otpSessionId ? 'Verify OTP' : 'WhatsApp Login'}</h2>
           {authError && <p className="error-banner">{authError}</p>}
@@ -312,21 +428,29 @@ export default function App() {
     );
   }
 
-  const showHrTab = (user.role === 'admin' || user.uid === SOLE_HR_UID) && !hrForbidden;
+  const isVoiceupAdmin = user.role === 'admin' || user.isVoiceupAdmin === true;
+  const showHrTab = (isVoiceupAdmin || user.uid === SOLE_HR_UID) && !hrForbidden;
   const activeList = tab === 'hr' ? hrIssues : myIssues;
 
   const statsSource = tab === 'hr' ? hrIssues : myIssues;
   const openCount = statsSource.filter(i => i.status === 'open').length;
   const assignedCount = statsSource.filter(i => i.status === 'assigned' || i.status === 'rejected').length;
   const proposedCount = statsSource.filter(i => i.status === 'solution_proposed').length;
-  const acceptedCount = statsSource.filter(i => i.status === 'accepted').length;
+  const acceptedCount = statsSource.filter(i => i.status === 'accepted' || i.status === 'resolved').length;
 
   return (
     <div className="app-layout">
       <aside className="sidebar">
-        <div>
-          <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--blue-text)' }}>VoiceUp</div>
-          <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>AHL Task Manager</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <img
+            src="/voiceup-logo.jpg"
+            alt="VoiceUp Help Desk"
+            style={{ width: 38, height: 38, borderRadius: 10, objectFit: 'cover', flexShrink: 0 }}
+          />
+          <div>
+            <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--blue-text)', lineHeight: 1.15 }}>VoiceUp</div>
+            <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>AHL Task Manager</div>
+          </div>
         </div>
 
         <nav className="sidebar-nav">
@@ -338,7 +462,7 @@ export default function App() {
           </button>
           {showHrTab && (
             <button type="button" className={`sidebar-btn ${tab === 'hr' ? 'active' : ''}`} onClick={() => setTab('hr')}>
-              <UserCheck size={17} /> HR Queue ({hrIssues.length})
+              <UserCheck size={17} /> {isVoiceupAdmin ? 'Admin · All Issues' : 'HR Queue'} ({hrIssues.length})
             </button>
           )}
           <button type="button" className={`sidebar-btn ${tab === 'settings' ? 'active' : ''}`} onClick={() => setTab('settings')}>
@@ -349,7 +473,7 @@ export default function App() {
         <div className="sidebar-footer" style={{ borderTop: '1px solid var(--border)', paddingTop: 14 }}>
           <div style={{ fontSize: 13, fontWeight: 600 }}>{user.name}</div>
           <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 12 }}>
-            {user.department || user.role}
+            {user.department || user.role}{isVoiceupAdmin ? ' · VoiceUp Admin' : ''}
           </div>
           <button type="button" onClick={handleLogout} className="btn btn-secondary btn-full" style={{ padding: '9px 12px', fontSize: 13 }}>
             <LogOut size={15} /> Sign Out
@@ -361,7 +485,13 @@ export default function App() {
         <header className="topbar">
           <div>
             <div style={{ fontSize: 18, fontWeight: 700 }}>
-              {tab === 'my' ? 'My Raised Issues' : tab === 'hr' ? 'HR Issue Queue' : tab === 'raise' ? 'Raise Workplace Issue' : 'Account & Settings'}
+              {tab === 'my'
+                ? 'My Raised Issues'
+                : tab === 'hr'
+                  ? (isVoiceupAdmin ? 'VoiceUp Admin · All Issues' : 'HR Issue Queue')
+                  : tab === 'raise'
+                    ? 'Raise Workplace Issue'
+                    : 'Account & Settings'}
             </div>
             <div style={{ fontSize: 12, color: 'var(--muted)' }}>
               Assigned HR: Amit Gade (HR)
@@ -430,7 +560,9 @@ export default function App() {
               ) : (
                 <div className="issues-grid">
                   {activeList.map(issue => {
-                    const st = STATUS_META[issue.status];
+                    const st = STATUS_META[issue.status] || STATUS_META.open;
+                    const pm = PRIORITY_SLA_META[issue.priority] || PRIORITY_SLA_META.Medium;
+                    const sla = getSlaDisplay(issue, nowMs);
                     return (
                       <button key={issue.id} type="button" onClick={() => openDetail(issue.id)} className="issue-card">
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
@@ -439,8 +571,16 @@ export default function App() {
                             {st.label}
                           </span>
                         </div>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                          <span className="badge" style={{ background: pm.bg, color: pm.color }}>
+                            {issue.priority} ({issue.slaHours || pm.hours}h SLA)
+                          </span>
+                          <span className="badge" style={{ background: sla.stateBg, color: sla.stateColor }}>
+                            {sla.stateLabel} · {sla.countdownText}
+                          </span>
+                        </div>
                         <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                          {issue.id} · Task {issue.taskId} · {issue.priority}
+                          {issue.id} · Task {issue.taskId} · Due {formatDeadline(sla.deadlineIso)}
                         </div>
                         <div style={{ fontSize: 12, color: 'var(--muted)' }}>
                           Reporter: {issue.reporterName} · Assigned HR: {issue.assignedHrName || 'Amit Gade'}
@@ -495,17 +635,32 @@ export default function App() {
                   onChange={e => setDescription(e.target.value)}
                 />
               </div>
-              <div style={{ maxWidth: 240 }}>
-                <label className="field-label">Priority</label>
-                <select
-                  className="input"
-                  value={priority}
-                  onChange={e => setPriority(e.target.value as 'High' | 'Medium' | 'Low')}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ maxWidth: 280 }}>
+                  <label className="field-label">Priority (Resolution SLA)</label>
+                  <select
+                    className="input"
+                    value={priority}
+                    onChange={e => setPriority(e.target.value as IssuePriority)}
+                  >
+                    <option value="Very High">Very High (2 hours)</option>
+                    <option value="High">High (9 hours)</option>
+                    <option value="Medium">Medium (24 hours)</option>
+                    <option value="Low">Low (48 hours)</option>
+                  </select>
+                </div>
+                <div
+                  style={{
+                    fontSize: 13,
+                    color: PRIORITY_SLA_META[priority].color,
+                    background: PRIORITY_SLA_META[priority].bg,
+                    borderRadius: 10,
+                    padding: '8px 12px',
+                    maxWidth: 420,
+                  }}
                 >
-                  <option value="High">High</option>
-                  <option value="Medium">Medium</option>
-                  <option value="Low">Low</option>
-                </select>
+                  Resolution SLA for <strong>{priority}</strong>: <strong>{PRIORITY_SLA_META[priority].hours} hours</strong> from submission.
+                </div>
               </div>
               <div>
                 <button className="btn btn-primary" type="submit" disabled={submitting}>
@@ -577,9 +732,30 @@ export default function App() {
                     >
                       {STATUS_META[detailIssue.status].label}
                     </span>
-                    <span className="badge" style={{ background: 'var(--surface-2)', color: 'var(--muted)' }}>
-                      Priority: {detailIssue.priority}
+                    <span
+                      className="badge"
+                      style={{
+                        background: (PRIORITY_SLA_META[detailIssue.priority] || PRIORITY_SLA_META.Medium).bg,
+                        color: (PRIORITY_SLA_META[detailIssue.priority] || PRIORITY_SLA_META.Medium).color,
+                      }}
+                    >
+                      Priority: {detailIssue.priority} ({detailIssue.slaHours || (PRIORITY_SLA_META[detailIssue.priority] || PRIORITY_SLA_META.Medium).hours}h SLA)
                     </span>
+                    {(() => {
+                      const sla = getSlaDisplay(detailIssue, nowMs);
+                      return (
+                        <>
+                          <span className="badge" style={{ background: sla.stateBg, color: sla.stateColor }}>
+                            Timer: {sla.stateLabel} · {sla.countdownText}
+                          </span>
+                          {sla.deadlineIso && (
+                            <span className="badge" style={{ background: 'var(--surface-2)', color: 'var(--muted)' }}>
+                              Deadline: {formatDeadline(sla.deadlineIso)}
+                            </span>
+                          )}
+                        </>
+                      );
+                    })()}
                     <span className="badge" style={{ background: 'var(--surface-2)', color: 'var(--muted)' }}>
                       Reporter: {detailIssue.reporterName}
                     </span>
@@ -609,11 +785,26 @@ export default function App() {
 
                 {actionError && <p className="error-banner">{actionError}</p>}
 
-                {user.uid === SOLE_HR_UID &&
-                  detailIssue.assignedHrUid === SOLE_HR_UID &&
+                {detailIssue.reporterUid === user.uid &&
+                  ['open', 'assigned'].includes(detailIssue.status) && (
+                    <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                      <button
+                        type="button"
+                        className="btn btn-danger"
+                        disabled={actionBusy}
+                        onClick={() => runAction('delete')}
+                      >
+                        <Trash2 size={15} /> Delete Issue
+                      </button>
+                    </div>
+                  )}
+
+                {(isVoiceupAdmin || (user.uid === SOLE_HR_UID && detailIssue.assignedHrUid === SOLE_HR_UID)) &&
                   ['assigned', 'rejected'].includes(detailIssue.status) && (
                     <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                      <div style={{ fontSize: 13, fontWeight: 700 }}>Propose Resolution (Amit Gade)</div>
+                      <div style={{ fontSize: 13, fontWeight: 700 }}>
+                        Propose Resolution ({isVoiceupAdmin && user.uid !== SOLE_HR_UID ? 'VoiceUp Admin' : 'Amit Gade'})
+                      </div>
                       <textarea
                         className="input"
                         rows={3}

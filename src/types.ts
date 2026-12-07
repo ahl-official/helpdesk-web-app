@@ -4,6 +4,7 @@ export interface AhlUser {
   role: 'admin' | 'leader' | 'member' | 'intern';
   department: string;
   waNumber: string;
+  isVoiceupAdmin?: boolean;
 }
 
 export interface SimpleUser {
@@ -14,7 +15,9 @@ export interface SimpleUser {
   isActive?: boolean;
 }
 
-export type IssueStatus = 'open' | 'assigned' | 'solution_proposed' | 'rejected' | 'accepted';
+export type IssueStatus = 'open' | 'assigned' | 'solution_proposed' | 'rejected' | 'accepted' | 'resolved' | 'deleted';
+
+export type IssuePriority = 'Very High' | 'High' | 'Medium' | 'Low';
 
 export interface VoiceUpIssue {
   id: string;
@@ -26,7 +29,15 @@ export interface VoiceUpIssue {
   assignedHrName: string | null;
   title: string;
   description: string;
-  priority: 'High' | 'Medium' | 'Low';
+  priority: IssuePriority;
+  slaHours?: number;
+  resolutionDeadline?: string | null;
+  effectiveDeadline?: string | null;
+  slaRemainingSeconds?: number | null;
+  slaPausedSeconds?: number;
+  slaTimerState?: 'running' | 'paused' | 'overdue' | 'resolved' | 'deleted';
+  slaPausedAt?: string | null;
+  slaResumedAt?: string | null;
   status: IssueStatus;
   proposedSolution: string | null;
   rejectionReason: string | null;

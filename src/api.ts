@@ -1,4 +1,4 @@
-import type { AhlUser, SimpleUser, VoiceUpConfig, VoiceUpHistory, VoiceUpIssue } from './types';
+import type { AhlUser, IssuePriority, SimpleUser, VoiceUpConfig, VoiceUpHistory, VoiceUpIssue } from './types';
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(path, {
@@ -58,7 +58,7 @@ export const api = {
   getIssueDetail(id: string) {
     return request<{ issue: VoiceUpIssue; history: VoiceUpHistory[] }>(`/api/voiceup/issues/${encodeURIComponent(id)}`);
   },
-  createIssue(title: string, description: string, priority: 'High' | 'Medium' | 'Low', idempotencyKey?: string) {
+  createIssue(title: string, description: string, priority: IssuePriority, idempotencyKey?: string) {
     return request<{ issue: VoiceUpIssue; task: { taskId: string } }>('/api/voiceup/issues', {
       method: 'POST',
       headers: idempotencyKey ? { 'x-idempotency-key': idempotencyKey } : undefined,
@@ -87,6 +87,11 @@ export const api = {
     return request<{ issue: VoiceUpIssue }>(`/api/voiceup/issues/${encodeURIComponent(id)}/accept`, {
       method: 'POST',
       body: JSON.stringify({ note }),
+    });
+  },
+  deleteIssue(id: string) {
+    return request<{ deleted: boolean; issue: VoiceUpIssue }>(`/api/voiceup/issues/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
     });
   },
 };
