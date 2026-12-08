@@ -255,7 +255,7 @@ export default function App() {
       const data = await api.verifyOtp(otpSessionId, cleanOtp);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(data.user));
       setUser(data.user);
-      const isAdminOrHr = data.user.role === 'admin' || data.user.isHelpdeskAdmin === true || data.user.uid === SOLE_HR_UID;
+      const isAdminOrHr = data.user.isHelpdeskAdmin === true || (data.user.role === 'admin' && data.user.uid !== 'user-vinitt') || data.user.uid === SOLE_HR_UID;
       setTab(isAdminOrHr ? 'hr' : 'my');
     } catch (err: unknown) {
       setAuthError(err instanceof Error ? err.message : 'OTP Verification failed');
@@ -428,7 +428,7 @@ export default function App() {
     );
   }
 
-  const isHelpdeskAdmin = user.role === 'admin' || user.isHelpdeskAdmin === true;
+  const isHelpdeskAdmin = user.isHelpdeskAdmin === true || (user.role === 'admin' && user.uid !== 'user-vinitt');
   const showHrTab = (isHelpdeskAdmin || user.uid === SOLE_HR_UID) && !hrForbidden;
   const activeList = tab === 'hr' ? hrIssues : myIssues;
 
