@@ -4,7 +4,7 @@ export interface AhlUser {
   role: 'admin' | 'leader' | 'member' | 'intern';
   department: string;
   waNumber: string;
-  isVoiceupAdmin?: boolean;
+  isHelpdeskAdmin?: boolean;
 }
 
 export interface SimpleUser {
@@ -19,7 +19,7 @@ export type IssueStatus = 'open' | 'assigned' | 'solution_proposed' | 'rejected'
 
 export type IssuePriority = 'Very High' | 'High' | 'Medium' | 'Low';
 
-export interface VoiceUpIssue {
+export interface HelpDeskIssue {
   id: string;
   reporterUid: string;
   reporterName: string;
@@ -48,7 +48,7 @@ export interface VoiceUpIssue {
   updatedAt: string;
 }
 
-export interface VoiceUpHistory {
+export interface HelpDeskHistory {
   id: string;
   issueId: string;
   action: string;
@@ -60,7 +60,7 @@ export interface VoiceUpHistory {
   createdAt: string;
 }
 
-export interface VoiceUpConfig {
+export interface HelpDeskConfig {
   configured: boolean;
   hrManagerUid: string | null;
   hrManagerName: string | null;

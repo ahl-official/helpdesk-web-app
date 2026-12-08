@@ -1,4 +1,4 @@
-import type { AhlUser, IssuePriority, SimpleUser, VoiceUpConfig, VoiceUpHistory, VoiceUpIssue } from './types';
+import type { AhlUser, IssuePriority, SimpleUser, HelpDeskConfig, HelpDeskHistory, HelpDeskIssue } from './types';
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(path, {
@@ -38,10 +38,10 @@ export const api = {
     return fetch('/api/auth/session', { method: 'DELETE', credentials: 'include' });
   },
   getConfig() {
-    return request<VoiceUpConfig>('/api/voiceup/config');
+    return request<HelpDeskConfig>('/api/helpdesk/config');
   },
   setHrManager(hrManagerUid: string) {
-    return request<VoiceUpConfig>('/api/voiceup/config', {
+    return request<HelpDeskConfig>('/api/helpdesk/config', {
       method: 'PUT',
       body: JSON.stringify({ hrManagerUid }),
     });
@@ -50,47 +50,47 @@ export const api = {
     return request<SimpleUser[]>('/api/users?activeOnly=true');
   },
   getMyIssues() {
-    return request<VoiceUpIssue[]>('/api/voiceup/issues/my');
+    return request<HelpDeskIssue[]>('/api/helpdesk/issues/my');
   },
   getAssignedIssues() {
-    return request<VoiceUpIssue[]>('/api/voiceup/issues/assigned');
+    return request<HelpDeskIssue[]>('/api/helpdesk/issues/assigned');
   },
   getIssueDetail(id: string) {
-    return request<{ issue: VoiceUpIssue; history: VoiceUpHistory[] }>(`/api/voiceup/issues/${encodeURIComponent(id)}`);
+    return request<{ issue: HelpDeskIssue; history: HelpDeskHistory[] }>(`/api/helpdesk/issues/${encodeURIComponent(id)}`);
   },
   createIssue(title: string, description: string, priority: IssuePriority, idempotencyKey?: string) {
-    return request<{ issue: VoiceUpIssue; task: { taskId: string } }>('/api/voiceup/issues', {
+    return request<{ issue: HelpDeskIssue; task: { taskId: string } }>('/api/helpdesk/issues', {
       method: 'POST',
       headers: idempotencyKey ? { 'x-idempotency-key': idempotencyKey } : undefined,
       body: JSON.stringify({ title, description, priority, idempotencyKey }),
     });
   },
   assignIssue(id: string, assigneeUid: string) {
-    return request<{ issue: VoiceUpIssue }>(`/api/voiceup/issues/${encodeURIComponent(id)}/assign`, {
+    return request<{ issue: HelpDeskIssue }>(`/api/helpdesk/issues/${encodeURIComponent(id)}/assign`, {
       method: 'POST',
       body: JSON.stringify({ assigneeUid }),
     });
   },
   proposeSolution(id: string, solution: string) {
-    return request<{ issue: VoiceUpIssue }>(`/api/voiceup/issues/${encodeURIComponent(id)}/solution`, {
+    return request<{ issue: HelpDeskIssue }>(`/api/helpdesk/issues/${encodeURIComponent(id)}/solution`, {
       method: 'POST',
       body: JSON.stringify({ solution }),
     });
   },
   rejectSolution(id: string, reason: string) {
-    return request<{ issue: VoiceUpIssue }>(`/api/voiceup/issues/${encodeURIComponent(id)}/reject`, {
+    return request<{ issue: HelpDeskIssue }>(`/api/helpdesk/issues/${encodeURIComponent(id)}/reject`, {
       method: 'POST',
       body: JSON.stringify({ reason }),
     });
   },
   acceptSolution(id: string, note: string) {
-    return request<{ issue: VoiceUpIssue }>(`/api/voiceup/issues/${encodeURIComponent(id)}/accept`, {
+    return request<{ issue: HelpDeskIssue }>(`/api/helpdesk/issues/${encodeURIComponent(id)}/accept`, {
       method: 'POST',
       body: JSON.stringify({ note }),
     });
   },
   deleteIssue(id: string) {
-    return request<{ deleted: boolean; issue: VoiceUpIssue }>(`/api/voiceup/issues/${encodeURIComponent(id)}`, {
+    return request<{ deleted: boolean; issue: HelpDeskIssue }>(`/api/helpdesk/issues/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
   },

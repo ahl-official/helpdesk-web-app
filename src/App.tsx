@@ -14,9 +14,9 @@ import {
   XCircle,
 } from 'lucide-react';
 import { api } from './api';
-import type { AhlUser, IssuePriority, IssueStatus, VoiceUpHistory, VoiceUpIssue } from './types';
+import type { AhlUser, IssuePriority, IssueStatus, HelpDeskHistory, HelpDeskIssue } from './types';
 
-const STORAGE_KEY = 'voiceup_web_user';
+const STORAGE_KEY = 'helpdesk_web_user';
 const SOLE_HR_UID = 'user-amit';
 
 const PRIORITY_SLA_META: Record<IssuePriority, { hours: number; bg: string; color: string }> = {
@@ -46,7 +46,7 @@ function formatHhMmSs(totalSeconds: number): string {
   return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
-function getSlaDisplay(issue: VoiceUpIssue, nowMs: number) {
+function getSlaDisplay(issue: HelpDeskIssue, nowMs: number) {
   const deadlineIso = issue.effectiveDeadline || issue.resolutionDeadline || null;
   if (issue.status === 'resolved' || issue.status === 'accepted' || issue.slaTimerState === 'resolved') {
     return {
@@ -134,8 +134,8 @@ export default function App() {
 
   // Main app state
   const [tab, setTab] = useState<'my' | 'raise' | 'hr' | 'settings'>('my');
-  const [myIssues, setMyIssues] = useState<VoiceUpIssue[]>([]);
-  const [hrIssues, setHrIssues] = useState<VoiceUpIssue[]>([]);
+  const [myIssues, setMyIssues] = useState<HelpDeskIssue[]>([]);
+  const [hrIssues, setHrIssues] = useState<HelpDeskIssue[]>([]);
   const [hrForbidden, setHrForbidden] = useState(false);
   const [loading, setLoading] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -155,8 +155,8 @@ export default function App() {
   // Detail modal state
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [detailIssue, setDetailIssue] = useState<VoiceUpIssue | null>(null);
-  const [detailHistory, setDetailHistory] = useState<VoiceUpHistory[]>([]);
+  const [detailIssue, setDetailIssue] = useState<HelpDeskIssue | null>(null);
+  const [detailHistory, setDetailHistory] = useState<HelpDeskHistory[]>([]);
   const [solutionText, setSolutionText] = useState('');
   const [rejectReason, setRejectReason] = useState('');
   const [acceptNote, setAcceptNote] = useState('');
@@ -255,7 +255,7 @@ export default function App() {
       const data = await api.verifyOtp(otpSessionId, cleanOtp);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(data.user));
       setUser(data.user);
-      const isAdminOrHr = data.user.role === 'admin' || data.user.isVoiceupAdmin === true || data.user.uid === SOLE_HR_UID;
+      const isAdminOrHr = data.user.role === 'admin' || data.user.isHelpdeskAdmin === true || data.user.uid === SOLE_HR_UID;
       setTab(isAdminOrHr ? 'hr' : 'my');
     } catch (err: unknown) {
       setAuthError(err instanceof Error ? err.message : 'OTP Verification failed');
@@ -348,12 +348,12 @@ export default function App() {
         <div className="login-card">
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 6 }}>
             <img
-              src="/voiceup-logo.jpg"
-              alt="VoiceUp Help Desk"
+              src="/helpdesk-logo.jpg"
+              alt="HelpDesk"
               style={{ width: 52, height: 52, borderRadius: 12, objectFit: 'cover', flexShrink: 0 }}
             />
             <div>
-              <h1 className="brand-title" style={{ margin: 0 }}>VoiceUp</h1>
+              <h1 className="brand-title" style={{ margin: 0 }}>HelpDesk</h1>
               <p className="brand-subtitle" style={{ margin: '2px 0 0' }}>AHL Task Manager Integration</p>
             </div>
           </div>
@@ -428,8 +428,8 @@ export default function App() {
     );
   }
 
-  const isVoiceupAdmin = user.role === 'admin' || user.isVoiceupAdmin === true;
-  const showHrTab = (isVoiceupAdmin || user.uid === SOLE_HR_UID) && !hrForbidden;
+  const isHelpdeskAdmin = user.role === 'admin' || user.isHelpdeskAdmin === true;
+  const showHrTab = (isHelpdeskAdmin || user.uid === SOLE_HR_UID) && !hrForbidden;
   const activeList = tab === 'hr' ? hrIssues : myIssues;
 
   const statsSource = tab === 'hr' ? hrIssues : myIssues;
@@ -443,12 +443,12 @@ export default function App() {
       <aside className="sidebar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <img
-            src="/voiceup-logo.jpg"
-            alt="VoiceUp Help Desk"
+            src="/helpdesk-logo.jpg"
+            alt="HelpDesk"
             style={{ width: 38, height: 38, borderRadius: 10, objectFit: 'cover', flexShrink: 0 }}
           />
           <div>
-            <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--blue-text)', lineHeight: 1.15 }}>VoiceUp</div>
+            <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--blue-text)', lineHeight: 1.15 }}>HelpDesk</div>
             <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>AHL Task Manager</div>
           </div>
         </div>
@@ -462,7 +462,7 @@ export default function App() {
           </button>
           {showHrTab && (
             <button type="button" className={`sidebar-btn ${tab === 'hr' ? 'active' : ''}`} onClick={() => setTab('hr')}>
-              <UserCheck size={17} /> {isVoiceupAdmin ? 'Admin · All Issues' : 'HR Queue'} ({hrIssues.length})
+              <UserCheck size={17} /> {isHelpdeskAdmin ? 'Admin · All Issues' : 'HR Queue'} ({hrIssues.length})
             </button>
           )}
           <button type="button" className={`sidebar-btn ${tab === 'settings' ? 'active' : ''}`} onClick={() => setTab('settings')}>
@@ -473,7 +473,7 @@ export default function App() {
         <div className="sidebar-footer" style={{ borderTop: '1px solid var(--border)', paddingTop: 14 }}>
           <div style={{ fontSize: 13, fontWeight: 600 }}>{user.name}</div>
           <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 12 }}>
-            {user.department || user.role}{isVoiceupAdmin ? ' · VoiceUp Admin' : ''}
+            {user.department || user.role}{isHelpdeskAdmin ? ' · HelpDesk Admin' : ''}
           </div>
           <button type="button" onClick={handleLogout} className="btn btn-secondary btn-full" style={{ padding: '9px 12px', fontSize: 13 }}>
             <LogOut size={15} /> Sign Out
@@ -488,7 +488,7 @@ export default function App() {
               {tab === 'my'
                 ? 'My Raised Issues'
                 : tab === 'hr'
-                  ? (isVoiceupAdmin ? 'VoiceUp Admin · All Issues' : 'HR Issue Queue')
+                  ? (isHelpdeskAdmin ? 'HelpDesk Admin · All Issues' : 'HR Issue Queue')
                   : tab === 'raise'
                     ? 'Raise Workplace Issue'
                     : 'Account & Settings'}
@@ -799,11 +799,11 @@ export default function App() {
                     </div>
                   )}
 
-                {(isVoiceupAdmin || (user.uid === SOLE_HR_UID && detailIssue.assignedHrUid === SOLE_HR_UID)) &&
+                {(isHelpdeskAdmin || (user.uid === SOLE_HR_UID && detailIssue.assignedHrUid === SOLE_HR_UID)) &&
                   ['assigned', 'rejected'].includes(detailIssue.status) && (
                     <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                       <div style={{ fontSize: 13, fontWeight: 700 }}>
-                        Propose Resolution ({isVoiceupAdmin && user.uid !== SOLE_HR_UID ? 'VoiceUp Admin' : 'Amit Gade'})
+                        Propose Resolution ({isHelpdeskAdmin && user.uid !== SOLE_HR_UID ? 'HelpDesk Admin' : 'Amit Gade'})
                       </div>
                       <textarea
                         className="input"
