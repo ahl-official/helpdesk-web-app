@@ -1,8 +1,8 @@
-# VoiceUp Web App
+# HelpDesk Web App
 
-Standalone web client for **AHL VoiceUp** — an employee grievance and issue-resolution portal integrated with **AHL Task Manager**.
+Standalone web client for **AHL HelpDesk** — an employee grievance and issue-resolution portal integrated with **AHL Task Manager**.
 
-- **Live URL:** https://ahl-voiceup.vercel.app
+- **Live URL:** https://ahl-helpdesk.vercel.app
 - **Backend API:** Proxied via `vercel.json` (`/api/:path*` -> `https://ahl-task-manager.vercel.app/api/:path*`)
 
 ## Features
@@ -14,7 +14,7 @@ Standalone web client for **AHL VoiceUp** — an employee grievance and issue-re
 ## Tech Stack
 - React 18 + TypeScript + Vite
 - Lucide Icons
-- Hosted on Vercel (`ahl-voiceup`)
+- Hosted on Vercel (`ahl-helpdesk`)
 
 ## Local Development
 
@@ -33,4 +33,4 @@ npm run build
 
 ## Related Repositories
 - **Backend & AHL Task Manager:** `ahl-official/ahl-task-manager`
-- **Android App:** `ahl-official/voiceup-android`
+- **Android App:** `ahl-official/helpdesk-android`
