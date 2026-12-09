@@ -33,8 +33,9 @@ function formatDeadline(iso?: string | null): string {
   return d.toLocaleString(undefined, {
     month: 'short',
     day: 'numeric',
-    hour: '2-digit',
+    hour: 'numeric',
     minute: '2-digit',
+    hour12: true,
   });
 }
 
@@ -868,7 +869,7 @@ export default function App() {
                         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
                           <span style={{ fontWeight: 700 }}>{h.action} · {h.actorName}</span>
                           <span style={{ color: 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                            <Clock size={11} /> {new Date(h.createdAt).toLocaleString()}
+                            <Clock size={11} /> {new Date(h.createdAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true })}
                           </span>
                         </div>
                         {h.note && <div style={{ color: '#cbd5e1', marginTop: 4 }}>{h.note}</div>}
