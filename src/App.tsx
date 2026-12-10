@@ -367,6 +367,18 @@ export default function App() {
   }, [clearSession]);
 
   useEffect(() => {
+    if (!user || typeof window === 'undefined' || !('Notification' in window)) return;
+    if (Notification.permission === 'default' && !localStorage.getItem('helpdesk_notif_prompted')) {
+      localStorage.setItem('helpdesk_notif_prompted', '1');
+      Notification.requestPermission()
+        .then(perm => setDesktopPerm(perm))
+        .catch(() => {});
+    } else {
+      setDesktopPerm(Notification.permission);
+    }
+  }, [user]);
+
+  useEffect(() => {
     if (!user) return;
     loadData();
     const pollId = window.setInterval(() => {
@@ -680,11 +692,6 @@ export default function App() {
             </div>
           </div>
           <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-            {desktopPerm === 'default' && (
-              <button type="button" onClick={requestDesktopNotifications} className="btn btn-secondary">
-                <BellRing size={14} /> Enable Windows Alerts
-              </button>
-            )}
             <button
               type="button"
               onClick={() => setTab('notifications')}
