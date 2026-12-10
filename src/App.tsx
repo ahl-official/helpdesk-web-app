@@ -20,6 +20,7 @@ import type { AhlUser, IssuePriority, IssueStatus, HelpDeskHistory, HelpDeskIssu
 
 const STORAGE_KEY = 'helpdesk_web_user';
 const SOLE_HR_UID = 'user-amit';
+const HELPDESK_ADMIN_UIDS = new Set(['user-vinitt', 'user-tejal', 'user-javed']);
 
 const PRIORITY_SLA_META: Record<IssuePriority, { hours: number; bg: string; color: string }> = {
   'Very High': { hours: 2, bg: 'rgba(239, 68, 68, 0.2)', color: '#f87171' },
@@ -412,7 +413,7 @@ export default function App() {
       const data = await api.verifyOtp(otpSessionId, cleanOtp);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(data.user));
       setUser(data.user);
-      const isAdminOrHr = data.user.isHelpdeskAdmin === true || (data.user.role === 'admin' && data.user.uid !== 'user-vinitt') || data.user.uid === SOLE_HR_UID;
+      const isAdminOrHr = data.user.isHelpdeskAdmin === true || HELPDESK_ADMIN_UIDS.has(data.user.uid) || data.user.uid === SOLE_HR_UID;
       setTab(isAdminOrHr ? 'hr' : 'my');
     } catch (err: unknown) {
       setAuthError(err instanceof Error ? err.message : 'OTP Verification failed');
@@ -585,7 +586,7 @@ export default function App() {
     );
   }
 
-  const isHelpdeskAdmin = user.isHelpdeskAdmin === true || (user.role === 'admin' && user.uid !== 'user-vinitt');
+  const isHelpdeskAdmin = user.isHelpdeskAdmin === true || HELPDESK_ADMIN_UIDS.has(user.uid);
   const showHrTab = (isHelpdeskAdmin || user.uid === SOLE_HR_UID) && !hrForbidden;
   const activeList = tab === 'hr' ? hrIssues : myIssues;
 
