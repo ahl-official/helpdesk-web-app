@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Bell,
+  BellRing,
   CheckCircle2,
   Clock,
   Inbox,
@@ -134,12 +136,32 @@ export default function App() {
   const [authError, setAuthError] = useState<string | null>(null);
 
   // Main app state
-  const [tab, setTab] = useState<'my' | 'raise' | 'hr' | 'settings'>('my');
+  const [tab, setTab] = useState<'my' | 'raise' | 'hr' | 'notifications' | 'settings'>('my');
   const [myIssues, setMyIssues] = useState<HelpDeskIssue[]>([]);
   const [hrIssues, setHrIssues] = useState<HelpDeskIssue[]>([]);
   const [hrForbidden, setHrForbidden] = useState(false);
   const [loading, setLoading] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [notifications, setNotifications] = useState<Array<{
+    id: string;
+    issueId: string;
+    title: string;
+    body: string;
+    priority: IssuePriority;
+    status: IssueStatus;
+    timestamp: string;
+    read: boolean;
+  }>>([]);
+  const [popupAlert, setPopupAlert] = useState<{
+    issueId: string;
+    title: string;
+    body: string;
+  } | null>(null);
+  const [desktopPerm, setDesktopPerm] = useState<string>(() =>
+    typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported'
+  );
+  const seenSnapshotsRef = useRef<Map<string, string>>(new Map());
+  const seededNotifsRef = useRef(false);
 
   // Raise form
   const [title, setTitle] = useState('');
@@ -169,6 +191,52 @@ export default function App() {
     setTimeout(() => setToastMsg(prev => (prev === msg ? null : prev)), 3000);
   }
 
+  async function requestDesktopNotifications() {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      showToast('Browser does not support desktop notifications');
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    setDesktopPerm(perm);
+    if (perm === 'granted') {
+      showToast('Windows desktop notifications enabled');
+      try {
+        new Notification('HelpDesk Alerts Enabled', {
+          body: 'You will receive Windows notifications when issues are raised or updated.',
+          icon: '/helpdesk-logo.jpg',
+        });
+      } catch {
+        // ignore
+      }
+    } else if (perm === 'denied') {
+      showToast('Desktop notifications blocked in browser settings');
+    }
+  }
+
+  function triggerPopupAndDesktop(issue: HelpDeskIssue, headline: string, body: string) {
+    setPopupAlert({ issueId: issue.id, title: headline, body });
+    window.setTimeout(() => {
+      setPopupAlert(prev => (prev?.issueId === issue.id && prev?.title === headline ? null : prev));
+    }, 8000);
+
+    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+      try {
+        const n = new Notification(headline, {
+          body,
+          icon: '/helpdesk-logo.jpg',
+          tag: `helpdesk-${issue.id}-${issue.status}`,
+        });
+        n.onclick = () => {
+          window.focus();
+          setSelectedId(issue.id);
+          n.close();
+        };
+      } catch {
+        // ignore
+      }
+    }
+  }
+
   const clearSession = useCallback(() => {
     localStorage.removeItem(STORAGE_KEY);
     setUser(null);
@@ -184,14 +252,92 @@ export default function App() {
       const my = await api.getMyIssues();
       setMyIssues(my);
 
+      let assignedList: HelpDeskIssue[] = [];
       try {
-        const assigned = await api.getAssignedIssues();
-        setHrIssues(assigned);
+        assignedList = await api.getAssignedIssues();
+        setHrIssues(assignedList);
         setHrForbidden(false);
       } catch (err: unknown) {
         if ((err as { status?: number })?.status === 403) {
           setHrForbidden(true);
           setHrIssues([]);
+        }
+      }
+
+      const combinedMap = new Map<string, HelpDeskIssue>();
+      for (const item of [...assignedList, ...my]) {
+        if (!combinedMap.has(item.id)) combinedMap.set(item.id, item);
+      }
+      const combined = Array.from(combinedMap.values()).sort(
+        (a, b) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime()
+      );
+
+      if (!seededNotifsRef.current) {
+        for (const item of combined) {
+          seenSnapshotsRef.current.set(item.id, `${item.status}|${item.updatedAt}`);
+        }
+        setNotifications(
+          combined.slice(0, 30).map(item => ({
+            id: `${item.id}-${item.updatedAt}`,
+            issueId: item.id,
+            title: `${item.title} (${item.priority})`,
+            body: `${STATUS_META[item.status]?.label || item.status} · Reporter: ${item.reporterName}`,
+            priority: item.priority,
+            status: item.status,
+            timestamp: item.updatedAt || item.createdAt,
+            read: true,
+          }))
+        );
+        seededNotifsRef.current = true;
+      } else {
+        const fresh: Array<{
+          id: string;
+          issueId: string;
+          title: string;
+          body: string;
+          priority: IssuePriority;
+          status: IssueStatus;
+          timestamp: string;
+          read: boolean;
+        }> = [];
+        for (const item of combined) {
+          const sig = `${item.status}|${item.updatedAt}`;
+          const prevSig = seenSnapshotsRef.current.get(item.id);
+          if (!prevSig) {
+            seenSnapshotsRef.current.set(item.id, sig);
+            const headline = `New Issue Raised (${item.priority})`;
+            const body = `${item.title} · Reporter: ${item.reporterName}`;
+            fresh.push({
+              id: `${item.id}-${item.updatedAt}-${Date.now()}`,
+              issueId: item.id,
+              title: headline,
+              body,
+              priority: item.priority,
+              status: item.status,
+              timestamp: item.updatedAt || item.createdAt,
+              read: false,
+            });
+            triggerPopupAndDesktop(item, headline, body);
+          } else if (prevSig !== sig) {
+            seenSnapshotsRef.current.set(item.id, sig);
+            const statusLabel = STATUS_META[item.status]?.label || item.status;
+            const headline = `Issue Updated: ${statusLabel}`;
+            const body = `${item.title} · Reporter: ${item.reporterName}`;
+            fresh.push({
+              id: `${item.id}-${item.updatedAt}-${Date.now()}`,
+              issueId: item.id,
+              title: headline,
+              body,
+              priority: item.priority,
+              status: item.status,
+              timestamp: item.updatedAt || item.createdAt,
+              read: false,
+            });
+            triggerPopupAndDesktop(item, headline, body);
+          }
+        }
+        if (fresh.length > 0) {
+          setNotifications(prev => [...fresh, ...prev].slice(0, 50));
         }
       }
     } catch (err: unknown) {
@@ -220,7 +366,17 @@ export default function App() {
   }, [clearSession]);
 
   useEffect(() => {
-    if (user) loadData();
+    if (!user) return;
+    loadData();
+    const pollId = window.setInterval(() => {
+      loadData();
+    }, 20000);
+    const onFocus = () => loadData();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.clearInterval(pollId);
+      window.removeEventListener('focus', onFocus);
+    };
   }, [user, loadData]);
 
   async function handleSendOtp(e: React.FormEvent) {
@@ -466,6 +622,28 @@ export default function App() {
               <UserCheck size={17} /> {isHelpdeskAdmin ? 'Admin · All Issues' : 'HR Queue'} ({hrIssues.length})
             </button>
           )}
+          <button
+            type="button"
+            className={`sidebar-btn ${tab === 'notifications' ? 'active' : ''}`}
+            onClick={() => setTab('notifications')}
+          >
+            <Bell size={17} /> Notifications
+            {notifications.some(n => !n.read) && (
+              <span
+                style={{
+                  marginLeft: 'auto',
+                  background: '#ef4444',
+                  color: '#fff',
+                  borderRadius: 999,
+                  fontSize: 11,
+                  fontWeight: 700,
+                  padding: '1px 7px',
+                }}
+              >
+                {notifications.filter(n => !n.read).length}
+              </span>
+            )}
+          </button>
           <button type="button" className={`sidebar-btn ${tab === 'settings' ? 'active' : ''}`} onClick={() => setTab('settings')}>
             <Settings size={17} /> Account & Settings
           </button>
@@ -492,13 +670,29 @@ export default function App() {
                   ? (isHelpdeskAdmin ? 'HelpDesk Admin · All Issues' : 'HR Issue Queue')
                   : tab === 'raise'
                     ? 'Raise Workplace Issue'
-                    : 'Account & Settings'}
+                    : tab === 'notifications'
+                      ? 'Notifications & Alerts'
+                      : 'Account & Settings'}
             </div>
             <div style={{ fontSize: 12, color: 'var(--muted)' }}>
               Assigned HR: Amit Gade (HR)
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 10 }}>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+            {desktopPerm === 'default' && (
+              <button type="button" onClick={requestDesktopNotifications} className="btn btn-secondary">
+                <BellRing size={14} /> Enable Windows Alerts
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setTab('notifications')}
+              className="btn btn-secondary"
+              style={{ position: 'relative' }}
+            >
+              <Bell size={14} />
+              {notifications.some(n => !n.read) ? ` (${notifications.filter(n => !n.read).length})` : ''}
+            </button>
             <button type="button" onClick={loadData} disabled={loading} className="btn btn-secondary">
               <RefreshCw size={14} /> Refresh
             </button>
@@ -509,6 +703,56 @@ export default function App() {
             )}
           </div>
         </header>
+
+        {popupAlert && (
+          <div
+            style={{
+              position: 'fixed',
+              top: 20,
+              right: 24,
+              zIndex: 70,
+              maxWidth: 360,
+              background: '#0f172a',
+              color: '#fff',
+              border: '1px solid #3b82f6',
+              borderRadius: 14,
+              padding: '14px 16px',
+              boxShadow: '0 14px 36px rgba(0,0,0,0.45)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700, color: '#60a5fa' }}>
+                <BellRing size={15} /> {popupAlert.title}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPopupAlert(null)}
+                style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: 2 }}
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <div style={{ fontSize: 13, color: '#e2e8f0' }}>{popupAlert.body}</div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ padding: '6px 12px', fontSize: 12 }}
+                onClick={() => {
+                  const id = popupAlert.issueId;
+                  setPopupAlert(null);
+                  setNotifications(prev => prev.map(n => (n.issueId === id ? { ...n, read: true } : n)));
+                  setSelectedId(id);
+                }}
+              >
+                View Issue
+              </button>
+            </div>
+          </div>
+        )}
 
         {toastMsg && (
           <div
@@ -669,6 +913,80 @@ export default function App() {
                 </button>
               </div>
             </form>
+          )}
+
+          {tab === 'notifications' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 760 }}>
+              <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>Windows Desktop Notifications</div>
+                  <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 2 }}>
+                    {desktopPerm === 'granted'
+                      ? 'Enabled — new raised issues and updates will appear in your Windows Notification Center.'
+                      : desktopPerm === 'denied'
+                        ? 'Blocked in browser settings — allow notifications for ahl-helpdesk.vercel.app in Chrome/Edge site settings.'
+                        : desktopPerm === 'unsupported'
+                          ? 'This browser does not support desktop notifications.'
+                          : 'Click Enable to receive Windows Notification Center popups for new raised issues.'}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  {desktopPerm !== 'granted' && desktopPerm !== 'unsupported' && (
+                    <button type="button" onClick={requestDesktopNotifications} className="btn btn-primary">
+                      <BellRing size={14} /> Enable Windows Alerts
+                    </button>
+                  )}
+                  {notifications.some(n => !n.read) && (
+                    <button
+                      type="button"
+                      onClick={() => setNotifications(prev => prev.map(n => ({ ...n, read: true })))}
+                      className="btn btn-secondary"
+                    >
+                      Mark all read
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {notifications.length === 0 ? (
+                <div className="card" style={{ textAlign: 'center', color: 'var(--muted)', padding: '36px 20px' }}>
+                  No notifications yet. New raised issues and updates will appear here.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {notifications.map(n => {
+                    const pm = PRIORITY_SLA_META[n.priority] || PRIORITY_SLA_META.Medium;
+                    return (
+                      <div
+                        key={n.id}
+                        className="card"
+                        style={{
+                          cursor: 'pointer',
+                          borderColor: !n.read ? '#3b82f6' : undefined,
+                          background: !n.read ? 'rgba(59, 130, 246, 0.08)' : undefined,
+                        }}
+                        onClick={() => {
+                          setNotifications(prev => prev.map(item => (item.id === n.id ? { ...item, read: true } : item)));
+                          setSelectedId(n.issueId);
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                          <span style={{ fontWeight: 700, fontSize: 14, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            {!n.read && <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#3b82f6', display: 'inline-block' }} />}
+                            {n.title}
+                          </span>
+                          <span className="badge" style={{ background: pm.bg, color: pm.color }}>{n.priority}</span>
+                        </div>
+                        <div style={{ fontSize: 13, color: 'var(--muted)' }}>{n.body}</div>
+                        <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 6 }}>
+                          {formatDeadline(n.timestamp)}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           )}
 
           {tab === 'settings' && (
