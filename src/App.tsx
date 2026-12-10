@@ -679,7 +679,7 @@ export default function App() {
               Assigned HR: Amit Gade (HR)
             </div>
           </div>
-          <div className="topbar-actions" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
             {desktopPerm === 'default' && (
               <button type="button" onClick={requestDesktopNotifications} className="btn btn-secondary">
                 <BellRing size={14} /> Enable Windows Alerts
@@ -709,10 +709,10 @@ export default function App() {
           <div
             style={{
               position: 'fixed',
-              top: 14,
-              right: 14,
+              top: 20,
+              right: 24,
               zIndex: 70,
-              width: 'min(360px, calc(100vw - 28px))',
+              maxWidth: 360,
               background: '#0f172a',
               color: '#fff',
               border: '1px solid #3b82f6',
