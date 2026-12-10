@@ -20,7 +20,7 @@ import type { AhlUser, IssuePriority, IssueStatus, HelpDeskHistory, HelpDeskIssu
 
 const STORAGE_KEY = 'helpdesk_web_user';
 const SOLE_HR_UID = 'user-amit';
-const HELPDESK_ADMIN_UIDS = new Set(['user-vinitt', 'user-tejal', 'user-javed']);
+const HELPDESK_ADMIN_UIDS = new Set(['user-vinitt', 'user-tejal', 'user-javed', 'user-rishi-vartak']);
 
 const PRIORITY_SLA_META: Record<IssuePriority, { hours: number; bg: string; color: string }> = {
   'Very High': { hours: 2, bg: 'rgba(239, 68, 68, 0.2)', color: '#f87171' },
